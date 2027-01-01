@@ -20,6 +20,7 @@ Call = Callable[[Request], R]
 _POSTCODE = re.compile(r"[1-9][0-9]{3}\s?[A-Za-z]{2}")
 _HOUSE_LETTER = re.compile(r"[A-Za-z]")
 _HOUSE_ADDITION = re.compile(r"[A-Za-z0-9]{1,4}")
+_POSTCODE_AREA = re.compile(r"[1-9][0-9]{3}([A-Z]{2})?")
 _BAG_ID = re.compile(r"[0-9]{16}")
 _KVK_NUMBER = re.compile(r"[0-9]{8}")
 _SBI_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.]{0,11}")
@@ -29,6 +30,7 @@ _WEB_URL = re.compile(r"https?://\S+", re.IGNORECASE)
 _KVK_PAGE_SIZES = (5, 10, 25, 50, 75)
 _DNS_RECORD_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "PTR", "SRV", "ALL")
 _EMISSION_ZONE_TYPES = ("low_emission", "zero_emission")
+_ISDE_PRODUCT_TYPES = ("warmtepomp", "zonneboiler", "isolatie", "glas", "ventilatie")
 _TRUCK_PARKING_STATUSES = ("available", "full", "closed", "unknown")
 _MAX_BATCH_EMAILS = 25
 
@@ -118,6 +120,12 @@ def _paging(page: object, per_page: object) -> dict[str, Any]:
 def _one_of(value: str | None, name: str, allowed: Sequence[str]) -> str | None:
     if value is not None and value not in allowed:
         raise InvalidArgumentError(f"{name} moet een van deze zijn: {', '.join(allowed)}.")
+    return value
+
+
+def _optional_bool(value: object, name: str) -> bool | None:
+    if value is not None and not isinstance(value, bool):
+        raise InvalidArgumentError(f"{name} moet True of False zijn.")
     return value
 
 
@@ -250,11 +258,30 @@ class Property(_Resource[R]):
         house_letter: str | None = None,
         house_number_addition: str | None = None,
         *,
+        live: bool | None = None,
         idempotency_key: str | None = None,
     ) -> R:
-        """Geregistreerd energielabel van een adres (bron: EP-Online van RVO)."""
+        """Geregistreerd energielabel van een adres (bron: EP-Online van RVO).
+
+        Met ``live=True`` slaat de API de cache en de eigen kopie over en vraagt hij het label rechtstreeks op bij EP-Online.
+        ``data["_meta"]`` vertelt of het antwoord uit de cache komt (``cached``) en of EP-Online een storing heeft
+        (``disruption``). Is EP-Online niet bereikbaar en is er geen kopie, dan volgt een ``UpstreamUnavailableError``.
+        """
         params = _address(postcode, house_number, house_letter, house_number_addition, postcode_key="zipcode")
-        return self._call(_get("/v1/property/energy-label", params, idempotency_key))
+        params["live"] = _optional_bool(live, "live")
+        request = _get("/v1/property/energy-label", params, idempotency_key)
+        request.slow = True
+        return self._call(request)
+
+    def energy_labels_by_postcode(self, postcode: str, *, idempotency_key: str | None = None) -> R:
+        """Aantallen woningen met een energielabel, verdeeld naar labelklasse, gebouwtype en bouwperiode.
+
+        Geef een postcodegebied (``1012``) of volledige postcode (``1012LG``) op. Maandcijfers, zonder adressen.
+        """
+        area = re.sub(r"\s+", "", _text(postcode, "De postcode")).upper()
+        if not _POSTCODE_AREA.fullmatch(area):
+            raise InvalidArgumentError("Geef een postcodegebied (1012) of een volledige postcode (1012LG) op.")
+        return self._call(_get(f"/v1/property/energy-label/postcode/{area}", {}, idempotency_key))
 
     def details(
         self,
@@ -497,3 +524,23 @@ class Scraping(_Resource[R]):
         if not _WEB_URL.fullmatch(address):
             raise InvalidArgumentError("De URL moet met http:// of https:// beginnen.")
         return self._call(_post("/v1/scraping/email", {"url": address}, invalid_is_answer=False))
+
+
+class Isde(_Resource[R]):
+    """ISDE-meldcodes van RVO: producten en subsidiebedragen."""
+
+    def search(self, query: str, soort: str | None = None, limit: int | None = None, *, idempotency_key: str | None = None) -> R:
+        """Zoek op merk, type of (een deel van) een meldcode (2 tot 100 tekens, limiet 1 tot 100).
+
+        ``soort`` is ``warmtepomp``, ``zonneboiler``, ``isolatie``, ``glas`` of ``ventilatie``.
+        """
+        params = {
+            "q": _query(query),
+            "soort": _one_of(soort, "De soort", _ISDE_PRODUCT_TYPES),
+            "limit": _optional_integer(limit, "De limiet", 1, 100),
+        }
+        return self._call(_get("/v1/isde/meldcodes", params, idempotency_key))
+
+    def get(self, meldcode: str, *, idempotency_key: str | None = None) -> R:
+        """Productgegevens en subsidiebedrag bij een meldcode. ``results`` is een lijst: RVO gebruikt een code soms vaker."""
+        return self._call(_get(f"/v1/isde/meldcodes/{_path_id(meldcode, 'De meldcode')}", {}, idempotency_key))

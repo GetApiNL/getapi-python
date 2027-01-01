@@ -1,6 +1,6 @@
 """Controleert de SDK tegen de OpenAPI-spec van GetAPI.
 
-``openapi.json`` is een momentopname van https://getapi.nl/openapi.json. Vernieuw hem als de API verandert:
+``openapi.json`` is een momentopname van https://getapi.nl/openapi.json (1 januari 2027). Vernieuw hem als de API verandert:
 ``curl -o tests/openapi.json https://getapi.nl/openapi.json``. Een nieuw endpoint laat ``test_elke_operatie_heeft_een_aanroep`` falen.
 """
 
@@ -56,6 +56,10 @@ CALLS: dict[str, Call] = {
     "property.woz-waarde": lambda c: c.property.woz_value("3023KN", 161, "C", "03"),
     "rdw.vehicle": lambda c: c.vehicle.get("AB-123-C"),
     "property.energy-label": lambda c: c.property.energy_label("3023KN", 161, "C", "03"),
+    "property.energy-label.postcode": lambda c: c.property.energy_labels_by_postcode("1012LG"),
+    "isde.meldcodes.search": lambda c: c.isde.search("alpha innotec", "warmtepomp", 5),
+    "isde.meldcodes.detail": lambda c: c.isde.get("KA01209"),
+    "system.ping": lambda c: c.ping(),
     "scraping.email": lambda c: c.scraping.email("https://example.nl"),
     "validation.vat": lambda c: c.validation.vat("NL820646660B01"),
 }
@@ -63,6 +67,8 @@ CALLS: dict[str, Call] = {
 # Extra aanroepen die de andere kant van een alternatief in de spec dekken.
 ALTERNATIVES: dict[str, Call] = {
     "property.woz-waarde": lambda c: c.property.woz_value(bag_id=BAG_ID),
+    "property.energy-label": lambda c: c.property.energy_label("3023KN", 161, live=True),
+    "property.energy-label.postcode": lambda c: c.property.energy_labels_by_postcode("1012"),
     "dso.documents": lambda c: c.dso.documents(postcode="3023KN", huisnummer=161),
     "dso.plans": lambda c: c.dso.plans(lat=52.37, lon=4.89),
     "kvk.search": lambda c: c.kvk.search(naam="bol"),
