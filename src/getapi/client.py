@@ -18,6 +18,8 @@ from .response import Response
 
 DEFAULT_BASE_URL = "https://api.getapi.nl"
 DEFAULT_TIMEOUT = 15.0
+# De API wacht zelf tot 30 seconden op EP-Online. Korter wachten breekt een aanroep af die nog antwoord geeft.
+DEFAULT_SLOW_TIMEOUT = 35.0
 
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -36,12 +38,12 @@ def _check_base_url(base_url: str) -> str:
 class _Base(ABC, Generic[R]):
     """Gemeenschappelijke basis. ``R`` is het resultaat van een aanroep: ``Response`` of een awaitable daarvan."""
 
-    def __init__(self, api_key: str, *, base_url: str, timeout: float, client_name: str | None) -> None:
+    def __init__(self, api_key: str, *, base_url: str, client_name: str | None, slow_timeout: float | None) -> None:
         if not isinstance(api_key, str) or not api_key.strip():
             raise InvalidArgumentError("De API-key ontbreekt. Maak gratis een key aan op https://getapi.nl/register.")
         self._api_key = api_key.strip()
         self._base_url = _check_base_url(base_url)
-        self._timeout = timeout
+        self._slow_timeout = slow_timeout
         self._client_header = client_name or f"getapi-python/{__version__}"
         self._user_agent = f"getapi-python/{__version__} (python/{platform.python_version()})"
 
@@ -55,6 +57,11 @@ class _Base(ABC, Generic[R]):
         self.dso: resources.Dso[R] = resources.Dso(self._call)
         self.ndw: resources.Ndw[R] = resources.Ndw(self._call)
         self.scraping: resources.Scraping[R] = resources.Scraping(self._call)
+        self.isde: resources.Isde[R] = resources.Isde(self._call)
+
+    def ping(self) -> R:
+        """Controleer of de API bereikbaar is en je API-key werkt. Kost geen credits."""
+        return self._call(Request("GET", "/v1/ping"))
 
     @abstractmethod
     def _call(self, request: Request) -> R: ...
@@ -66,6 +73,8 @@ class _Base(ABC, Generic[R]):
         }
         if request.body is not None:
             kwargs["json"] = request.body
+        if request.slow and self._slow_timeout is not None:
+            kwargs["timeout"] = self._slow_timeout
         return kwargs
 
     def _url(self, request: Request) -> str:
@@ -87,7 +96,8 @@ class GetApi(_Base[Response]):
     Args:
         api_key: Je API-key (begint met ``ga_live_``). Zet hem nooit in code die bij anderen terechtkomt.
         base_url: Basis-URL van de API. Standaard ``https://api.getapi.nl``. Moet ``https`` zijn.
-        timeout: Time-out in seconden, standaard 15. Wordt genegeerd als je zelf een ``http_client`` meegeeft.
+        timeout: Time-out in seconden. Standaard 15, en 35 voor ``property.energy_label``. Een eigen waarde geldt overal.
+            Wordt genegeerd als je zelf een ``http_client`` meegeeft.
         client_name: Naam van het kanaal waarmee je aanroept, bijvoorbeeld ``mijn-app/2.1``.
             Alleen voor je eigen herkenning in de logs.
         http_client: Eigen ``httpx.Client``, bijvoorbeeld voor proxy-instellingen of tests.
@@ -99,13 +109,14 @@ class GetApi(_Base[Response]):
         api_key: str,
         *,
         base_url: str = DEFAULT_BASE_URL,
-        timeout: float = DEFAULT_TIMEOUT,
+        timeout: float | None = None,
         client_name: str | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
-        super().__init__(api_key, base_url=base_url, timeout=timeout, client_name=client_name)
+        slow_timeout = DEFAULT_SLOW_TIMEOUT if timeout is None and http_client is None else None
+        super().__init__(api_key, base_url=base_url, client_name=client_name, slow_timeout=slow_timeout)
         self._owns_client = http_client is None
-        self._http = http_client or httpx.Client(timeout=timeout)
+        self._http = http_client or httpx.Client(timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
 
     def _call(self, request: Request) -> Response:
         try:
@@ -142,13 +153,14 @@ class AsyncGetApi(_Base[Awaitable[Response]]):
         api_key: str,
         *,
         base_url: str = DEFAULT_BASE_URL,
-        timeout: float = DEFAULT_TIMEOUT,
+        timeout: float | None = None,
         client_name: str | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        super().__init__(api_key, base_url=base_url, timeout=timeout, client_name=client_name)
+        slow_timeout = DEFAULT_SLOW_TIMEOUT if timeout is None and http_client is None else None
+        super().__init__(api_key, base_url=base_url, client_name=client_name, slow_timeout=slow_timeout)
         self._owns_client = http_client is None
-        self._http = http_client or httpx.AsyncClient(timeout=timeout)
+        self._http = http_client or httpx.AsyncClient(timeout=DEFAULT_TIMEOUT if timeout is None else timeout)
 
     async def _call(self, request: Request) -> Response:
         try:

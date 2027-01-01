@@ -31,6 +31,7 @@ class Request:
     body: Any = None
     invalid_is_answer: bool = False
     idempotency_key: str | None = None
+    slow: bool = False
 
 
 def clean_params(params: Mapping[str, Any]) -> list[tuple[str, str]]:

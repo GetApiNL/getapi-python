@@ -50,6 +50,16 @@ getapi.validation.vat("NL820646660B01")
 getapi.property.woz_value("3023KN", 161)
 getapi.property.energy_label("3023KN", 161)
 
+# Energielabel rechtstreeks bij EP-Online opvragen, zonder cache
+getapi.property.energy_label("3023KN", 161, live=True)
+
+# Aantallen energielabels in een postcodegebied of postcode
+getapi.property.energy_labels_by_postcode("1012")
+
+# ISDE-meldcodes en subsidiebedragen
+getapi.isde.search("alpha innotec", soort="warmtepomp")
+getapi.isde.get("KA01209")
+
 # WOZ-waarde via BAG-id in plaats van adres
 getapi.property.woz_value(bag_id="0363200000218908")
 
@@ -87,7 +97,7 @@ asyncio.run(main())
 | --- | --- |
 | `kvk` | `search`, `get`, `validate` |
 | `address` | `lookup`, `suggest`, `by_id`, `postcode` |
-| `property` | `woz_value`, `energy_label`, `details`, `details_lite` |
+| `property` | `woz_value`, `energy_label`, `energy_labels_by_postcode`, `details`, `details_lite` |
 | `validation` | `vat`, `iban`, `email`, `email_batch`, `disposable_email`, `dnsbl` |
 | `lookup` | `ip`, `dns_nameservers`, `dns_records` |
 | `vehicle` | `get` |
@@ -95,8 +105,15 @@ asyncio.run(main())
 | `dso` | `documents`, `plans` |
 | `ndw` | `charge_points`, `charge_point`, `emission_zones`, `emission_zone`, `truck_parking`, `truck_parking_site` |
 | `scraping` | `email` |
+| `isde` | `search`, `get` |
+
+`getapi.ping()` controleert gratis of de API bereikbaar is en je key werkt.
 
 De volledige API-documentatie staat op [getapi.nl/docs](https://getapi.nl/docs).
+
+## API-spec
+
+Deze client volgt de [OpenAPI-spec](https://getapi.nl/openapi.json) van 1 januari 2027. Nieuw daarin: ISDE-meldcodes, energielabels per postcode, een gratis ping en de optie `live` bij het energielabel. Zie de [CHANGELOG](CHANGELOG.md).
 
 ## Opties
 
@@ -104,7 +121,7 @@ De volledige API-documentatie staat op [getapi.nl/docs](https://getapi.nl/docs).
 GetApi(
     "ga_live_...",
     base_url="https://api.getapi.nl",  # standaard, moet https zijn
-    timeout=15.0,  # seconden, standaard
+    timeout=15.0,  # seconden, standaard (35 voor property.energy_label)
     client_name="mijn-app/2.1",  # optioneel, voor herkenning in je logs
     http_client=httpx.Client(...),  # optioneel, voor proxy of tests
 )
@@ -156,7 +173,7 @@ ruff format .   # opmaak
 mypy            # typecontrole (strict)
 ```
 
-`tests/openapi.json` is een momentopname van [getapi.nl/openapi.json](https://getapi.nl/openapi.json). Vernieuw hem met
+`tests/openapi.json` is een momentopname van [getapi.nl/openapi.json](https://getapi.nl/openapi.json) (1 januari 2027). Vernieuw hem met
 `curl -o tests/openapi.json https://getapi.nl/openapi.json`; een nieuw endpoint laat de contracttest dan falen tot de SDK het ondersteunt.
 
 ## Totstandkoming

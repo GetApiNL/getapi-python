@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Awaitable
+from typing import Any, Awaitable
 
 import httpx
 import pytest
@@ -21,6 +21,7 @@ from getapi import (
     UpstreamUnavailableError,
     ValidationError,
 )
+from getapi._transport import Request
 
 from .helpers import Recorder, client_for
 
@@ -200,6 +201,32 @@ class TestLifecycle:
     def test_timeout_wordt_aan_eigen_client_doorgegeven(self) -> None:
         with GetApi("k", timeout=3.0) as client:
             assert client._http.timeout == httpx.Timeout(3.0)
+
+    def test_energielabel_wacht_langer_tenzij_zelf_ingesteld(self) -> None:
+        slow = Request("GET", "/", slow=True)
+        with GetApi("k") as client:
+            assert client._kwargs(slow)["timeout"] == 35.0
+            assert "timeout" not in client._kwargs(Request("GET", "/"))
+        with GetApi("k", timeout=3.0) as client:
+            assert "timeout" not in client._kwargs(slow)
+        assert "timeout" not in client_for(Recorder())._kwargs(slow)
+
+    def test_standaard_timeout(self) -> None:
+        with GetApi("k") as client:
+            assert client._http.timeout == httpx.Timeout(15.0)
+
+    def test_energielabel_is_een_trage_aanroep(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with GetApi("k") as client:
+            seen: list[Any] = []
+
+            def request(*_args: Any, **kwargs: Any) -> httpx.Response:
+                seen.append(kwargs.get("timeout"))
+                return httpx.Response(200, json={})
+
+            monkeypatch.setattr(client._http, "request", request)
+            client.property.energy_label("1012LG", 1)
+            client.property.woz_value("1012LG", 1)
+        assert seen == [35.0, None]
 
     def test_context_manager_sluit_ook_bij_fout(self) -> None:
         with pytest.raises(RuntimeError), GetApi("k") as client:
