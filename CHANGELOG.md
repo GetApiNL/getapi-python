@@ -2,7 +2,7 @@
 
 Dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
-## Nog niet uitgebracht
+## 1.1.0
 
 - **API-spec bijgewerkt naar de stand van 1 januari 2027** ([openapi.json](https://getapi.nl/openapi.json), 37 paden). Nieuw ten opzichte van de vorige spec: `/v1/isde/meldcodes`, `/v1/isde/meldcodes/{meldcode}`, `/v1/property/energy-label/postcode/{zipcode}`, `/v1/ping` en de parameter `live` op `/v1/property/energy-label`.
 - `tests/openapi.json` is vernieuwd; de contracttest controleert alle 37 operaties.
